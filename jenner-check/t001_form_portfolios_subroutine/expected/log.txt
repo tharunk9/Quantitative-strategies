@@ -1,0 +1,507 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* stand-in for the CRSP / Fama-French inputs the master program prepares: 8 stocks x 12 months */
+5          libname my ".";
+NOTE: Libref MY was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_4b22549bb0344822bb502c580b837c63
+6
+7          data my.factors_monthly;
+8            do m = 0 to 11;
+9              dateff = intnx('month', '31JUL2010'd, m, 'e');
+10             rf = 0.0002;
+11             mktrf = 0.02*(mod(m*7+3,11)/11 - 0.5) + 0.004;
+12             smb = 0.012*(mod(m*5+2,13)/13 - 0.5);
+13             hml = 0.010*(mod(m*9+4,7)/7 - 0.5);
+14             umd = 0.008*(mod(m*3+1,5)/5 - 0.5);
+15             output;
+16           end;
+17           format dateff date9.;
+18           drop m;
+19         run;
+
+NOTE: The data set MY.FACTORS_MONTHLY has 12 observations and 6 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+20
+21         data stock;
+22           do permno = 1 to 8;
+23             do m = 0 to 11;
+24               date = intnx('month', '31JUL2010'd, m, 'e');
+25               ret = 0.004*permno + 0.02*(mod(m*permno*3+m+permno,11)/11 - 0.5) + 0.003;
+26               lme = 100 + 25*permno;
+27               me = lme*(1+ret);
+28               output;
+29             end;
+30           end;
+31           format date date9.;
+32           drop m;
+33         run;
+
+NOTE: The data set WORK.STOCK has 96 observations and 5 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+34
+35         data formation;
+36           do permno = 1 to 8;
+37             date = '31JUL2010'd;
+38             SORTVAR = 0.05*permno + 0.02*mod(permno*3,5);
+39             portfolio_weight = 100 + 25*permno;
+40             output;
+41           end;
+42           format date date9.;
+43         run;
+
+NOTE: The data set WORK.FORMATION has 8 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+44
+45         %let holding_period = 12;
+46         %let bins = 5;
+47         %let rankorder = descending;
+48
+49         proc format;
+50           value bin_format 1="1. High GPA"
+51           5="5. Low GPA"
+52           99="Long/Short: High - Low";
+53         run;
+NOTE: Format BIN_FORMAT has been output.
+NOTE: PROCEDURE FORMAT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+54
+55         *********************************************************************************
+56          Program: Subroutine_ Form Portfolios and Test Anomaly.sas
+57          Author : Tharun Polamarasetty, Arun, Jinhau, Jason
+58          Date   : 05/05/2020
+59          Description: Standardized subroutine that forms portfolios and tests anomalies
+60         after the data has been organized in an earlier master program. This can be called
+61         within a program that has already defined an anomaly and organized the portfolio formation
+62         logic. Note, this program is fed the following macro variables: &bin, &holding_period &rankorder
+63
+64         *********************************************************************************;
+65
+66         *********************Forming Portfolios and Testing Begins Here**************************************;
+67
+68         *******************************************************;
+69         *Rank Stocks and Build Portfolios
+70         *******************************************************;
+71
+72         *sort by date so that can rank by date;
+73         proc sort data=formation;
+74         by date;
+75         run;
+NOTE: There were 8 observations read from the data set WORK.FORMATION.
+NOTE: The data set WORK.FORMATION has 8 observations and 4 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+76
+77         *proc ranks to organize stocks into bins by SORTVAR. Decide if you are ranking in descending or ascending order in portfolios;
+78         *&rankorder is macro variable set above to determine descending/ascending;
+79         proc rank data=formation out=formation  &rankorder ties=low groups=&bins;
+80          var SORTVAR;
+81          ranks bin ;
+82          by date;
+83         run;
+
+NOTE: There were 8 observations read from the data set WORK.FORMATION.
+NOTE: The data set WORK.FORMATION has 8 observations and 5 variables.
+NOTE: PROCEDURE RANK used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+84
+85
+86         data formation (keep=permno portdate bin portfolio_weight SORTVAR);
+87         set formation ;
+88
+89         *Fix bins because SAS goes starts at 0 instead of 1;
+90         bin=bin+1;
+91
+92         label
+93         date="Portfolio Formation date"
+94         bin="Portfolio bin at Formation Date"
+95         ;
+96
+97         *some renaming to make things easier;
+98         rename
+99         date=portdate
+100        ;
+101        format bin bin_format.;
+102        run;
+
+NOTE: There were 8 observations read from the data set WORK.FORMATION.
+NOTE: The data set WORK.FORMATION has 8 observations and 5 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+103
+104        *now merge formation (i.e., the july portfolios) with stock (i.e., full stock sample),
+105        keeping all returns for next 12 months, since we are holding the stocks in our formation portfolios for 1 year
+106
+107        0 <= intck('month',a.portdate,b.date) <= 11
+108
+109        means keep all months from 0 months (end of July) to 11 months from now (June t+1)
+110        ;
+111        proc sql;
+112        create table holding as
+113        select a.*, b.date, b.ret, b.me, b.lme
+114        from formation as a, stock as b
+115        where a.permno=b.permno and 0 <= intck('month',a.portdate,b.date) <= %eval(&holding_period - 1);
+116        quit;
+NOTE: Table WORK.HOLDING created, with 96 rows and 9 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.03 seconds
+      cpu time            0.03 seconds
+      
+
+117
+118        proc sort data=holding;
+119        by bin date;
+120        run;
+NOTE: There were 96 observations read from the data set WORK.HOLDING.
+NOTE: The data set WORK.HOLDING has 96 observations and 9 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+121
+122        *Find average returns for each bin portfolio;
+123        proc means data=holding noprint;
+124        by bin date;
+125        var ret SORTVAR;
+126
+127        weight portfolio_weight; * portfolio weight define above in formation (=1 for equal weighting, =LME for value weighting);
+128
+129        output out=portfolio mean=;
+130        run;
+NOTE: There were 96 observations read from the data set WORK.HOLDING.
+NOTE: The data set WORK.PORTFOLIO has 60 observations and 6 variables.
+NOTE: PROCEDURE MEANS used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+131
+132        *find average return of Long Short portfolio:
+133
+134        1) merge the bin data with itself, subsetting the top and bottom bins in the SQL statement
+135        2) take difference of return as the portfolio return
+136        3) create a new bin called 99 so that it can be added to the big bin group and treated as an extra but special group
+137        ;
+138        proc sql;
+139        create table longshort as
+140        select long.date, long.ret - short.ret as ret, 99 as bin
+141        from portfolio(where=(bin=1)) as long, portfolio(where=(bin=&bins)) as short
+142        where long.date=short.date;
+NOTE: Table WORK.LONGSHORT created, with 12 rows and 3 columns.
+143        quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+144
+145        *stack together so you have all original bins plus one extra (Long/Short returns, with bin=99);
+146        data portfolio;
+147        set portfolio longshort;
+148
+149
+150        month=month(date);
+151        year=year(date);
+152
+153        run;
+
+NOTE: There were 60 observations read from the data set WORK.PORTFOLIO.
+NOTE: There were 12 observations read from the data set WORK.LONGSHORT.
+NOTE: The data set WORK.PORTFOLIO has 72 observations and 8 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+154
+155
+156        *******************************************************;
+157        *Analyze Performance
+158        *******************************************************;
+159
+160        *bring in the factors using Proc SQL;
+161        proc sql;
+162        create table portfolio as
+163        select a.*, b.*
+164        from portfolio as a, my.factors_monthly as b
+165        where a.date=b.dateff
+166        order by bin,a.date;
+WARNING: This CREATE TABLE statement recursively references the target table. A consequence of this is a possible data integrity problem.
+NOTE: Table WORK.PORTFOLIO created, with 72 rows and 14 columns.
+167        quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+168
+169        data portfolio;
+170        set portfolio;
+171
+172        *define excess returns for each bin;
+173        *the long short (bin 99) is already an "excess return" because it is zero net investment, so no adjustment needed;
+174        if bin ne 99 then exret=ret-rf;
+175        else exret=ret;
+176
+177        run;
+
+NOTE: There were 72 observations read from the data set WORK.PORTFOLIO.
+NOTE: The data set WORK.PORTFOLIO has 72 observations and 15 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+178
+179        *Cumulate monthly performance and make a graph;
+180
+181        *cumulate returns for each portfolio;
+182        data portfolio_graph;
+183        set portfolio;
+184        by bin;
+185        *for graphing total returns, convert long short to return by adding back risk free rate;
+186        if bin=99 then ret=ret+rf;
+187        if first.bin then cumret1=1;
+188        if ret ne . then cumret1=cumret1*(1+ret);
+189        else cumret1=cumret1;
+190        cumret=cumret1-1;
+191        retain cumret1;
+192
+193
+194        format cumret1 dollar15.2 bin bin_format.;
+195        label cumret1="Value of Dollar Invested In Portfolio";
+196
+197        run;
+
+NOTE: There were 72 observations read from the data set WORK.PORTFOLIO.
+NOTE: The data set WORK.PORTFOLIO_GRAPH has 72 observations and 17 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+198
+199        *Graph Cumulative Performance with Log Scale;
+200        proc sgplot data=portfolio_graph;
+201        where bin in(1,&bins,99);
+202
+203           title2 'Cumulative Performance (Returns)';
+204           footnote 'Log Scale. Note, Long/Short portfolios converted to Returns by adding back risk free rate';
+205           series x=date y=cumret1 / group=bin lineattrs=(thickness=2);
+206        Xaxis type=time ;
+207        Yaxis type=log logbase=10 logstyle=linear ; *log based scale;
+208
+209        run;
+NOTE: Listing image output written to ./ods_output/sgplot.svg.
+NOTE: PROCEDURE SGPLOT used (Total process time):
+      real time           0.18 seconds
+      cpu time            0.17 seconds
+      
+
+210
+211        *turn off footnotes or they carry through;
+212        footnote;
+213        *******************************************************;
+214        *What about risk? Sharpe Ratio
+215        *******************************************************;
+216
+217        proc means data=portfolio noprint;
+218        by bin;
+219        var exret ;
+220        output out=mean_std mean= std= /autoname autolabel;
+221        run;
+NOTE: There were 72 observations read from the data set WORK.PORTFOLIO.
+NOTE: The data set WORK.MEAN_STD has 6 observations and 5 variables.
+NOTE: PROCEDURE MEANS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+222        *!EXAMINE THE RETURNS AND STANDARD DEVIATION;
+223
+224        data sharpe;
+225        set mean_std;
+226
+227        sharpe_ratio=exret_mean/exret_StdDev;
+228        label
+229        exret_mean="Mean Excess Return"
+230        exret_StdDev="Standard Deviation of Excess Returns"
+231        sharpe_ratio="Sharpe Ratio"
+232        ;
+233
+234        format exret_mean exret_StdDev percentn10.2 sharpe_ratio 10.2;
+235        drop _type_ _freq_;
+236
+237
+238        run;
+
+NOTE: There were 6 observations read from the data set WORK.MEAN_STD.
+NOTE: The data set WORK.SHARPE has 6 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+239
+240        proc print noobs label;
+241        title2 "Sharpe Ratio by bin";
+242        run;
+
+NOTE: There were 6 observations read from the data set WORK.SHARPE.
+NOTE: PROCEDURE PRINT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+243        *******************************************************;
+244        *What about risk? Factor Model Adjustment
+245        *******************************************************;
+246
+247        *CAPM regression;
+248        proc reg data = portfolio outest = CAPM_out edf noprint tableout;
+249        by bin;
+250        model exret = mktrf;
+251        quit;
+NOTE: The data set WORK.CAPM_OUT has 36 observations and 12 variables.
+NOTE: PROCEDURE REG used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+252
+253        *CAPM clean up regression output;
+254        data CAPM_out;
+255        set CAPM_out;
+256        where  _TYPE_ in ('PARMS','T'); *just keep Coefficients (Parms) and T-statistics (T);
+257
+258        *rescale intercept to percentage but only the PARMS, not T (Cant use percentage format because it would change T-stat also);
+259        IF _TYPE_ ='PARMS' THEN intercept=intercept*100;
+260
+261        label
+262        intercept="Alpha: CAPM"
+263        mktrf="Market Beta: CAPM"
+264        ;
+265
+266        format intercept mktrf 10.2;
+267
+268        keep bin _type_ intercept mktrf;
+269
+270        rename
+271        intercept=alpha_capm
+272        mktrf=mktrf_capm
+273        ;
+274        run;
+
+NOTE: There were 12 observations read from the data set WORK.CAPM_OUT.
+      WHERE _TYPE_ in ('PARMS', 'T');
+NOTE: The data set WORK.CAPM_OUT has 12 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+275
+276
+277        *Fama French 3 Factor;
+278        proc reg data = portfolio outest = FF3_out edf noprint tableout;
+279        by bin;
+280        model exret = mktrf smb hml;
+281        quit;
+NOTE: The data set WORK.FF3_OUT has 36 observations and 14 variables.
+NOTE: PROCEDURE REG used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+282
+283
+284        *FAMA FRENCH ALPHA AND BETAS*;
+285        data FF3_out;
+286        set FF3_out;
+287        where  _TYPE_ in ('PARMS','T');
+288
+289        *rescale intercept to percentage but only the PARMS, not T;
+290        IF _TYPE_ ='PARMS' THEN intercept=intercept*100;
+291
+292        label
+293        intercept="Alpha: FF3"
+294        mktrf="Market Beta: FF3"
+295        smb="SMB Beta"
+296        hml="HML Beta"
+297        ;
+298
+299        format intercept mktrf smb hml 10.2;
+300
+301        keep bin _type_ intercept mktrf smb hml;
+302
+303        rename
+304        intercept=alpha_ff3
+305        mktrf=mktrf_ff3
+306        ;
+307
+308        run;
+
+NOTE: There were 12 observations read from the data set WORK.FF3_OUT.
+      WHERE _TYPE_ in ('PARMS', 'T');
+NOTE: The data set WORK.FF3_OUT has 12 observations and 6 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+309
+310        *MERGE TOGETHER FOR NICE TABLE;
+311        data Nice_table ;
+312        retain bin;
+313        merge CAPM_out FF3_out;
+314        by bin _type_;
+315
+316        format bin bin_format.;
+317        run;
+
+NOTE: There were 12 observations read from the data set WORK.CAPM_OUT.
+NOTE: There were 12 observations read from the data set WORK.FF3_OUT.
+NOTE: The data set WORK.NICE_TABLE has 12 observations and 8 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+318
+319        proc print;
+320        title2 "Factor Regression Results";
+321        run;
+
+NOTE: There were 12 observations read from the data set WORK.NICE_TABLE.
+NOTE: PROCEDURE PRINT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+

@@ -1,0 +1,33 @@
+                                                   The Jenner System               07:00 Friday, December 18, 2026     1
+                                                  Sharpe Ratio by bin
+
+                                                                      Standard
+                                                            Mean     Deviation
+                                  Portfolio bin at        Excess     of Excess        Sharpe
+                                    Formation Date        Return       Returns         Ratio
+
+                                       1. High GPA        3.43%         0.60%           5.76
+                                                 2        3.00%         0.27%          10.90
+                                                 3        1.99%         0.45%           4.46
+                                                 4        1.17%         0.45%           2.61
+                                        5. Low GPA        0.53%         0.61%           0.86
+                            Long/Short: High - Low        2.91%         1.06%           2.74
+
+                                                   The Jenner System               07:00 Friday, December 18, 2026     2
+                                               Factor Regression Results
+
+  Obs                      bin   _TYPE_   alpha_capm   mktrf_capm    alpha_ff3    mktrf_ff3          smb          hml
+
+    1              1. High GPA   PARMS          3.45        -0.05         3.57        -0.35         0.01         1.46
+    2              1. High GPA   T             17.12        -0.15        18.76        -1.11         0.02         2.36
+    3                        2   PARMS          3.01        -0.05         3.01        -0.08        -0.23         0.31
+    4                        2   T             32.59        -0.36        29.41        -0.48        -0.91         0.92
+    5                        3   PARMS          1.98         0.06         2.02        -0.01         0.26         0.16
+    6                        3   T             13.13         0.24        11.13        -0.04         0.57         0.26
+    7                        4   PARMS          1.08         0.32         1.07         0.36         0.18        -0.35
+    8                        4   T              7.84         1.43         6.61         1.32         0.46        -0.65
+    9               5. Low GPA   PARMS          0.38         0.55         0.21         0.96        -0.03        -1.97
+   10               5. Low GPA   T              2.13         1.94         5.71        15.41        -0.28       -16.14
+   11   Long/Short: High - Low   PARMS          3.07        -0.60         3.35        -1.31         0.04         3.43
+   12   Long/Short: High - Low   T              9.06        -1.10        17.93        -4.20         0.08         5.62
+

@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_book_to_market_formation",
+  "source_file": "Testing anomalies.sas.sas",
+  "source_blob_sha": "78ceb32e373689bfb9406f8ab27141de05222ad3",
+  "source_commit": "6f294641edc5f65f95b07eefe81ad15c1f0180d3",
+  "notes": "First 126 lines of the master program (stock, Compustat book equity/GPA, formation join, financials filter) on mock CRSP/Compustat/header data. Only edit: data_path set to . (libname my points at the bundled mock data created in autoexec.sas)."
+}

@@ -1,0 +1,21 @@
+{
+  "_captured_at": "2026-12-18T07:00:08.315573Z",
+  "_captured_run_id": "r_9edb6cc4888e487aa51c96fbc4b9b597",
+  "status": "ok",
+  "exit_code": 1,
+  "log_contains": [
+    "NOTE: The data set WORK.ACCOUNT has 8 observations",
+    "NOTE: Table WORK.FORMATION created, with 60 rows"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": [
+      "Variable permno already exists on file WORK.FORMATION.",
+      "This CREATE TABLE statement recursively references the target table. A consequence of this is a possible data integrity problem."
+    ]
+  }
+}

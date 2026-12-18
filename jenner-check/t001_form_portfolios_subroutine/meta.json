@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_form_portfolios_subroutine",
+  "source_file": "Subroutine_ Form Portfolios and Test Anomaly.sas.sas",
+  "source_blob_sha": "3f58d8862ff09c3b7b620833b0988d50910c3d15",
+  "source_commit": "6f294641edc5f65f95b07eefe81ad15c1f0180d3",
+  "notes": "Standardized portfolio-sort subroutine run on a small mock set of 8 stocks x 12 months and 12 factor months: 5 bins plus long/short, Sharpe table, CAPM and FF3 regressions. Only data/macro-variable setup is in autoexec.sas; script.sas is byte-identical to the source."
+}
