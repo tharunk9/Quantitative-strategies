@@ -1,0 +1,248 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* stand-in for the CRSP / Compustat / header-file inputs: 8 stocks, 12 months, 8 firms */
+5          libname my ".";
+NOTE: Libref MY was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_9edb6cc4888e487aa51c96fbc4b9b597
+6
+7          data my.crspm_small;
+8            do permno = 1 to 8;
+9              do m = 0 to 11;
+10               date = intnx('month', '31JAN2011'd, m, 'e');
+11               prc = (10 + 3*permno + mod(m*permno+m,5)) * ifn(mod(m+permno,7)=0, -1, 1);
+12               lme = 200 + 40*permno + 3*m;
+13               me = lme + 5;
+14               ret = 0.01*(mod(m*permno*3+m+permno,11)/11 - 0.5);
+15               primary_security = (mod(permno,8) ne 0 or m < 6);
+16               output;
+17             end;
+18           end;
+19           format date date9.;
+20           drop m;
+21         run;
+
+NOTE: The data set MY.CRSPM_SMALL has 96 observations and 7 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+22
+23         data my.comp_big;
+24           do permno = 1 to 8;
+25             gvkey = 1000 + permno;
+26             datadate = '31MAR2010'd;
+27             seq = ifn(mod(permno,3)=0, ., 500 + 60*permno);
+28             ceq = 480 + 60*permno;
+29             pstk = 10;
+30             pstkrv = ifn(mod(permno,2)=0, 12, .);
+31             pstkl = .;
+32             txditc = ifn(mod(permno,4)=0, ., 5);
+33             at = 1000 + 100*permno;
+34             lt = at - 400 - 40*permno;
+35             revt = 800 + 50*permno;
+36             cogs = 400 + 20*permno + 10*mod(permno,3);
+37             output;
+38           end;
+39           format datadate date9.;
+40         run;
+
+NOTE: The data set MY.COMP_BIG has 8 observations and 13 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+41
+42         data my.msenames;
+43           do permno = 1 to 8;
+44             namedt = '01JAN1990'd;
+45             nameendt = '31DEC2020'd;
+46             siccd = ifn(permno = 5, 6021, 3570 + permno);
+47             output;
+48           end;
+49           format namedt nameendt date9.;
+50         run;
+
+NOTE: The data set MY.MSENAMES has 8 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+51
+52
+53         *********************************************************************************
+54          Author : Tharun Polamarasetty, Arun, Jinhau, Jason
+55          Date   : 05/05/2020
+56          Description: uses crspm_small dataset monthly returns from CRSP and
+57          examines the value anomaly with sorts and graphs using
+58          the Subroutine_ Form Portfolios and Test Anomaly
+59
+60         *********************************************************************************;
+61
+62
+63
+64         /* To clear log*/
+65         	proc datasets library = work kill memtype=data nolist;
+66         	  quit;
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+67
+68
+69
+70         **Define your paths;
+71
+72         %let data_path=.;
+73         %let program_path=/courses/d0f4cb55ba27fe300/Anomalies/programs;
+74         %let output_path=/home/&sysuserid/sasuser.v94;
+75
+76
+77         *Define Data library;
+78         libname my "&data_path";
+NOTE: Libref MY was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_9edb6cc4888e487aa51c96fbc4b9b597
+79
+80
+81         *Make temporary version;
+82         data stock;
+83         set my.crspm_small;
+84         by permno;
+85
+86
+87         *fix price variable because it is sometimes negative to reflect average of bid-ask spread;
+88         price=abs(prc);
+89         *get beginning of period price;
+90         lag_price=lag(price);
+91         if first.permno then lag_price=.;
+92
+93         if LME=. then delete; *require all stocks to have beginning of period market equity.;
+94         if primary_security=1; *pick only the primary security as of that date (only applies to multiple share class stocks);
+95
+96         keep date permno ME ret LME lag_price;
+97         *remove return label to make programming easier;
+98         label ret=' ';
+99
+100        run;
+
+NOTE: There were 96 observations read from the data set MY.CRSPM_SMALL.
+NOTE: The data set WORK.STOCK has 90 observations and 6 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+101
+102        *Define book equity Fama French Style:
+103
+104
+105        *Get Compustat Data ready;
+106        data account;
+107        set my.comp_big;
+108
+109        *data is already sorted on WRDS so we can use by groups right away;
+110          by gvkey datadate;
+111
+112        *Calculate Stockholder's Equity;
+113          SE=coalesce(SEQ, CEQ+PSTK, AT - LT);
+114
+115        *Calculate Book value of Preferred Stock;
+116          PS = coalesce(PSTKRV,PSTKL,PSTK,0);
+117
+118        *Calculate balance sheet deferred taxes and investment tax credit;
+119          if missing(TXDITC) then TXDITC = 0 ;
+120
+121        *Define BOOK Equity according to Fama French Definition!;
+122          BE = SE + TXDITC - PS ;
+123
+124        *set Negative book equity to missing;
+125          if BE<0 then BE=.;
+126
+127        GPA = (REVT - COGS)/AT;
+128
+129        label
+130        BE="Book Value of Equity Fama French"
+131        GPA = "Gross Profits to Assets"
+132        ;
+133
+134        *require the stock to have a PERMNO (a match to CRSP);
+135        if permno=. then delete;
+136        *only keep the variables we need for later;
+137        keep datadate permno BE GPA;
+138
+139        *keep datadate permno BE seq ceq pstk at lt TXDITC PS se;
+140        run;
+
+NOTE: There were 8 observations read from the data set MY.COMP_BIG.
+NOTE: The data set WORK.ACCOUNT has 8 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+141
+142
+143        *Merge stock returns data from CRSP with book equity accounting data from Compustat;
+144
+145        proc sql;
+146        create table formation as
+147        select a.*, b.* , intck('month',b.datadate,a.date) as datadate_dist "Months from last datadate"
+148
+149        from stock a, account b
+150        where a.permno=b.permno and 6 <= intck('month',b.datadate,a.date) <=18
+151        order by a.permno,date,datadate_dist;
+WARNING: Variable permno already exists on file WORK.FORMATION.
+NOTE: Table WORK.FORMATION created, with 69 rows and 10 columns.
+152        quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.03 seconds
+      cpu time            0.03 seconds
+      
+
+153
+154        *select the closest accounting observation for each permno and date combo;
+155        data formation;
+156        set formation;
+157        by permno date;
+158        if first.date;
+159
+160        *Define Book to market ratio!
+161        -Use beginning of period market equity and BE from 6 to 18 months old)
+162        -Unlike Fama French, we use recent Market Equity following Asness and Frazzini 2014 Devil in HML Details ;
+163
+164        BMR=BE/LME;
+165
+166        run;
+
+NOTE: There were 69 observations read from the data set WORK.FORMATION.
+NOTE: The data set WORK.FORMATION has 69 observations and 11 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+167
+168        *Get SIC industry code from header file in order to
+169        remove stocks that are classified as financials because they have weird ratios (avoid sic between 6000-6999);
+170        proc sql;
+171        create table formation as
+172        select a.*, b.siccd
+173        from formation a ,my.msenames b
+174        where a.permno=b.permno and (b.NAMEDT <= a.date <=b.NAMEENDT)
+175        and not (6000<= b.siccd <=6999);
+WARNING: This CREATE TABLE statement recursively references the target table. A consequence of this is a possible data integrity problem.
+NOTE: Table WORK.FORMATION created, with 60 rows and 12 columns.
+176        quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+177
